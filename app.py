@@ -1,4 +1,4 @@
-"""Streamlit UI for the Quick Answer agent."""
+"""Streamlit UI for the QuickChat agent."""
 
 import hashlib
 import os
@@ -8,14 +8,34 @@ import streamlit as st
 from dotenv import load_dotenv
 from langgraph.checkpoint.memory import InMemorySaver
 
-from quick_answer.agent import build_agent
-from quick_answer.pdf_search import embed_chunks, load_embedding_model, load_pdf_chunks
-from quick_answer.storage import load_chat, save_chat
-from quick_answer.tools import build_tools
+from quickchat.agent import build_agent
+from quickchat.pdf_search import embed_chunks, load_embedding_model, load_pdf_chunks
+from quickchat.storage import load_chat, save_chat
+from quickchat.tools import build_tools
 
 
 load_dotenv()
-st.set_page_config(page_title="Quick Answer", page_icon="⚡")
+st.set_page_config(page_title="QuickChat: AI Research & Document Assistant", page_icon="⚡")
+st.markdown(
+    """
+    <style>
+    [data-testid="stMainBlockContainer"] {
+        max-width: 860px;
+        padding-top: 2rem;
+    }
+    [data-testid="stChatMessage"] {
+        border: 1px solid rgba(128, 128, 128, 0.16);
+        border-radius: 14px;
+        padding: 0.8rem 1rem;
+        margin-bottom: 0.7rem;
+    }
+    [data-testid="stSidebar"] {
+        border-right: 1px solid rgba(128, 128, 128, 0.16);
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 if not os.getenv("GROQ_API_KEY") or not os.getenv("SERPER_API_KEY"):
     st.info("Add GROQ_API_KEY and SERPER_API_KEY to your .env file, then restart the app.")
@@ -31,13 +51,15 @@ if "memory_ready" not in st.session_state:
 
 # Let the user upload PDFs or start a fresh conversation.
 with st.sidebar:
+    st.title("Workspace")
+    st.caption("Upload PDFs to ask questions about them.")
     uploaded_pdfs = st.file_uploader(
         "Upload PDF files",
         type="pdf",
         accept_multiple_files=True,
     )
 
-    if st.button("Clear chat"):
+    if st.button("Clear conversation", use_container_width=True):
         st.session_state.history = []
         st.session_state.thread_id = str(uuid.uuid4())
         st.session_state.memory = InMemorySaver()
@@ -76,7 +98,7 @@ if uploaded_pdfs:
     if pdf_embeddings is None:
         st.warning("I couldn't read text from these PDFs. Scanned PDFs need OCR first.")
     else:
-        st.sidebar.success(f"Ready to search: {', '.join(pdf_names)}")
+        st.sidebar.success(f"{len(pdf_names)} PDF file(s) ready")
 else:
     st.session_state.pdf_chunks = []
     st.session_state.pdf_embeddings = None
@@ -86,7 +108,9 @@ else:
 tools = build_tools(pdf_chunks, pdf_embeddings, embedding_model, pdf_names)
 agent = build_agent(st.session_state.memory, tools)
 
-st.subheader("Quick Answer — Answers at the speed of thought")
+st.title("QuickChat: AI Research & Document Assistant")
+st.caption("Ask a question, search the web, calculate, or explore your PDFs.")
+st.divider()
 
 for message in st.session_state.history:
     with st.chat_message(message["role"]):
@@ -121,10 +145,8 @@ if question := st.chat_input("Ask anything"):
                 tool_name = getattr(chunk, "name", "unknown tool")
                 if tool_name == "run":
                     tool_name = "Google Search"
-                tool_result = str(chunk.content)
-                if len(tool_result) > 300:
-                    tool_result = tool_result[:300] + "…"
-                st.caption(f"🔧 Tool used: {tool_name} → {tool_result}")
+                with st.expander(f"Tool used: {tool_name}"):
+                    st.write(chunk.content)
 
             if metadata.get("langgraph_node") == "model" and isinstance(chunk.content, str):
                 answer += chunk.content
