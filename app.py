@@ -56,6 +56,7 @@ search = GoogleSerperAPIWrapper()
 pdf_chunks = []
 pdf_embeddings = None
 embedding_model = None
+pdf_names = []
 
 
 @st.cache_resource
@@ -74,9 +75,19 @@ def search_uploaded_pdf(query: str) -> str:
     scores = util.cos_sim(query_embedding, pdf_embeddings)[0]
     best_chunks = scores.argsort(descending=True)[:3].tolist()
     return "\n\n".join(
-        f"Page {pdf_chunks[index].metadata.get('page', '?')}: {pdf_chunks[index].page_content}"
+        f"Source: {pdf_chunks[index].metadata.get('source', 'PDF')}, "
+        f"page {pdf_chunks[index].metadata.get('page', '?')}: "
+        f"{pdf_chunks[index].page_content}"
         for index in best_chunks
     )
+
+
+@tool
+def list_uploaded_pdfs() -> str:
+    """List the names and count of PDFs currently uploaded in this chat."""
+    if not pdf_names:
+        return "No PDF files are uploaded."
+    return f"{len(pdf_names)} PDF files uploaded: {', '.join(pdf_names)}"
 
 
 @tool
@@ -99,7 +110,7 @@ def calculator(
     raise ValueError("Choose add, subtract, multiply, or divide.")
 
 
-tools = [search.run, calculator, search_uploaded_pdf]
+tools = [search.run, calculator, search_uploaded_pdf, list_uploaded_pdfs]
 
 # 3. Keep the checkpointer and chat history between Streamlit reruns.
 if "memory" not in st.session_state:
@@ -110,7 +121,11 @@ if "memory_ready" not in st.session_state:
     st.session_state.memory_ready = False
 
 with st.sidebar:
-    uploaded_pdf = st.file_uploader("Upload a PDF", type="pdf")
+    uploaded_pdfs = st.file_uploader(
+        "Upload PDF files",
+        type="pdf",
+        accept_multiple_files=True,
+    )
 
     if st.button("Clear chat"):
         st.session_state.history = []
@@ -121,39 +136,51 @@ with st.sidebar:
         st.rerun()
 
 # 4. Read the PDF, split it into chunks, and create an embedding for each chunk.
-if uploaded_pdf is not None:
+if uploaded_pdfs:
+    pdf_names = [uploaded_pdf.name for uploaded_pdf in uploaded_pdfs]
     embedding_model = get_embedding_model()
-    pdf_bytes = uploaded_pdf.getvalue()
-    pdf_id = hashlib.sha256(pdf_bytes).hexdigest()
+    pdf_hash = hashlib.sha256()
+    for uploaded_pdf in uploaded_pdfs:
+        pdf_hash.update(uploaded_pdf.name.encode("utf-8"))
+        pdf_hash.update(uploaded_pdf.getvalue())
+    pdf_id = pdf_hash.hexdigest()
 
     if st.session_state.get("pdf_id") != pdf_id:
-        reader = PdfReader(BytesIO(pdf_bytes))
-        pages = [
-            Document(page_content=page.extract_text() or "", metadata={"page": number})
-            for number, page in enumerate(reader.pages, start=1)
-        ]
-        pages = [page for page in pages if page.page_content.strip()]
         splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=100)
-        chunks = splitter.split_documents(pages)
+        chunks = []
+        for uploaded_pdf in uploaded_pdfs:
+            reader = PdfReader(BytesIO(uploaded_pdf.getvalue()))
+            pages = [
+                Document(
+                    page_content=page.extract_text() or "",
+                    metadata={"source": uploaded_pdf.name, "page": number},
+                )
+                for number, page in enumerate(reader.pages, start=1)
+            ]
+            pages = [page for page in pages if page.page_content.strip()]
+            chunks.extend(splitter.split_documents(pages))
+
         chunk_texts = [chunk.page_content for chunk in chunks]
         st.session_state.pdf_chunks = chunks
         st.session_state.pdf_embeddings = (
             embedding_model.encode(chunk_texts, convert_to_tensor=True) if chunks else None
         )
         st.session_state.pdf_id = pdf_id
-        st.session_state.pdf_name = uploaded_pdf.name
+        st.session_state.pdf_names = [uploaded_pdf.name for uploaded_pdf in uploaded_pdfs]
 
     pdf_chunks = st.session_state.pdf_chunks
     pdf_embeddings = st.session_state.pdf_embeddings
     if pdf_embeddings is None:
-        st.warning("I couldn't read text from this PDF. Scanned PDFs need OCR first.")
+        st.warning("I couldn't read text from these PDFs. Scanned PDFs need OCR first.")
     else:
-        st.sidebar.success(f"Ready to search: {uploaded_pdf.name}")
+        file_names = ", ".join(st.session_state.pdf_names)
+        st.sidebar.success(f"Ready to search: {file_names}")
 else:
+    pdf_names = []
     st.session_state.pdf_chunks = []
     st.session_state.pdf_embeddings = None
     st.session_state.pdf_id = None
-    st.session_state.pdf_name = None
+    st.session_state.pdf_names = []
     pdf_chunks = []
     pdf_embeddings = None
 
@@ -164,7 +191,8 @@ agent = create_agent(
     checkpointer=st.session_state.memory,
     system_prompt=(
         "You are a helpful Q&A assistant. Use Google Search for current information. "
-        "For questions about the uploaded PDF, use search_uploaded_pdf and cite its page numbers."
+        "For questions about PDF content, use search_uploaded_pdf and cite the source filename and page number. "
+        "For questions about how many PDFs are uploaded or their names, use list_uploaded_pdfs."
     ),
 )
 
