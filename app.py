@@ -1,4 +1,5 @@
 import os
+import uuid
 from typing import Literal
 
 import streamlit as st
@@ -55,6 +56,14 @@ if "memory" not in st.session_state:
     st.session_state.memory = InMemorySaver()
 if "history" not in st.session_state:
     st.session_state.history = []
+if "thread_id" not in st.session_state:
+    st.session_state.thread_id = str(uuid.uuid4())
+
+with st.sidebar:
+    if st.button("Clear chat"):
+        st.session_state.history = []
+        st.session_state.thread_id = str(uuid.uuid4())
+        st.rerun()
 
 # 4. Create the agent with the model, tool, and memory.
 agent = create_agent(
@@ -82,7 +91,7 @@ if question := st.chat_input("Ask anything"):
         answer_area = st.empty()
         events = agent.stream(
             {"messages": [{"role": "user", "content": question}]},
-            config={"configurable": {"thread_id": "quick-answer"}},
+            config={"configurable": {"thread_id": st.session_state.thread_id}},
             stream_mode="messages",
         )
 
