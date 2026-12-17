@@ -1,9 +1,11 @@
 import os
+from typing import Literal
 
 import streamlit as st
 from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain_community.utilities import GoogleSerperAPIWrapper
+from langchain.tools import tool
 from langchain_groq import ChatGroq
 from langgraph.checkpoint.memory import InMemorySaver
 
@@ -22,9 +24,31 @@ llm = ChatGroq(
     streaming=True,
 )
 
-# 2. Create the search tool.
+# 2. Create the tools the agent can use.
 search = GoogleSerperAPIWrapper()
-tools = [search.run]
+
+
+@tool
+def calculator(
+    a: float,
+    b: float,
+    operation: Literal["add", "subtract", "multiply", "divide"],
+) -> float:
+    """Calculate one basic operation using two numbers."""
+    if operation == "add":
+        return a + b
+    if operation == "subtract":
+        return a - b
+    if operation == "multiply":
+        return a * b
+    if operation == "divide":
+        if b == 0:
+            raise ValueError("Cannot divide by zero.")
+        return a / b
+    raise ValueError("Choose add, subtract, multiply, or divide.")
+
+
+tools = [search.run, calculator]
 
 # 3. Keep the checkpointer and chat history between Streamlit reruns.
 if "memory" not in st.session_state:
@@ -63,6 +87,10 @@ if question := st.chat_input("Ask anything"):
         )
 
         for chunk, metadata in events:
+            if metadata.get("langgraph_node") == "tools":
+                tool_name = getattr(chunk, "name", "unknown tool")
+                st.caption(f"🔧 Tool used: {tool_name} → {chunk.content}")
+
             if metadata.get("langgraph_node") == "model" and isinstance(chunk.content, str):
                 answer += chunk.content
                 answer_area.markdown(answer + "▍")
