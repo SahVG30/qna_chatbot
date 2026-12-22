@@ -101,6 +101,8 @@ The embedding model downloads the first time you upload a PDF. Scanned PDFs need
 
 ## Data and privacy
 
-- Uploaded PDFs and their embeddings stay in app memory; upload the files again after restarting the app.
+- PDF chunks and embeddings are stored locally in `data/chroma` and persist across app restarts. Indexed PDFs remain searchable without uploading them again. The local database is excluded from Git.
 - Chat messages are saved locally in `chat_history.json`.
 - API keys belong in `.env`. The real `.env` and chat history file are excluded from Git.
+
+Re-uploading a PDF replaces stored chunks for that filename, so updates do not leave old passages in the index.

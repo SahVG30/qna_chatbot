@@ -9,7 +9,12 @@ from dotenv import load_dotenv
 from langgraph.checkpoint.memory import InMemorySaver
 
 from quickchat.agent import build_agent
-from quickchat.pdf_search import embed_chunks, load_embedding_model, load_pdf_chunks
+from quickchat.pdf_search import (
+    index_pdf_chunks,
+    list_indexed_pdf_names,
+    load_embedding_model,
+    load_pdf_chunks,
+)
 from quickchat.storage import load_chat, save_chat
 from quickchat.tools import build_tools
 
@@ -67,14 +72,12 @@ with st.sidebar:
         save_chat(st.session_state.thread_id, st.session_state.history)
         st.rerun()
 
-# Read and embed PDFs only when the uploaded files change.
-pdf_chunks = []
-pdf_embeddings = None
-embedding_model = None
-pdf_names = []
+# Index uploaded PDFs only when the uploaded files change. The local vector
+# database remains available when no files are attached after a restart.
+embedding_model = load_embedding_model()
+pdf_names = list_indexed_pdf_names()
 
 if uploaded_pdfs:
-    pdf_names = [pdf.name for pdf in uploaded_pdfs]
     pdf_hash = hashlib.sha256()
     for pdf in uploaded_pdfs:
         pdf_hash.update(pdf.name.encode("utf-8"))
@@ -83,29 +86,16 @@ if uploaded_pdfs:
 
     if st.session_state.get("pdf_id") != pdf_id:
         pdf_chunks = load_pdf_chunks(uploaded_pdfs)
-        if pdf_chunks:
-            embedding_model = load_embedding_model()
-            pdf_embeddings = embed_chunks(pdf_chunks, embedding_model)
-        st.session_state.pdf_chunks = pdf_chunks
-        st.session_state.pdf_embeddings = pdf_embeddings
+        indexed_count = index_pdf_chunks(pdf_chunks, embedding_model)
         st.session_state.pdf_id = pdf_id
-    else:
-        pdf_chunks = st.session_state.pdf_chunks
-        pdf_embeddings = st.session_state.pdf_embeddings
-        if pdf_chunks:
-            embedding_model = load_embedding_model()
+        if not indexed_count:
+            st.warning("I couldn't read text from these PDFs. Scanned PDFs need OCR first.")
+        else:
+            st.sidebar.success(f"Indexed {len(uploaded_pdfs)} PDF file(s) for future chats")
+    pdf_names = list_indexed_pdf_names()
 
-    if pdf_embeddings is None:
-        st.warning("I couldn't read text from these PDFs. Scanned PDFs need OCR first.")
-    else:
-        st.sidebar.success(f"{len(pdf_names)} PDF file(s) ready")
-else:
-    st.session_state.pdf_chunks = []
-    st.session_state.pdf_embeddings = None
-    st.session_state.pdf_id = None
-
-# Give the agent its model, tools, uploaded PDFs, and memory.
-tools = build_tools(pdf_chunks, pdf_embeddings, embedding_model, pdf_names)
+# Give the agent its model, persistent PDF tools, and conversation memory.
+tools = build_tools(embedding_model)
 agent = build_agent(st.session_state.memory, tools)
 
 st.title("QuickChat: AI Research & Document Assistant")
