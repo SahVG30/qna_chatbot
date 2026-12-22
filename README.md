@@ -17,14 +17,14 @@
 
 ## Overview
 
-QuickChat is a tool-using Q&A assistant built with Streamlit and LangChain. It combines a Groq-hosted language model with web search, a calculator, and retrieval over uploaded PDF documents.
+QuickChat is a tool-using Q&A assistant built with Streamlit and LangChain. It combines a Groq-hosted language model with web search, a calculator, and retrieval over PDFs stored in a local persistent Chroma vector database.
 
 ## Features
 
 - **Streaming answers** — responses appear as the model generates them.
 - **Web search** — looks up current information with Serper.
 - **Calculator tool** — handles addition, subtraction, multiplication, and division.
-- **PDF question answering** — searches one or more PDFs using local sentence embeddings and cosine similarity.
+- **PDF question answering** — searches PDFs in a local persistent Chroma vector database using sentence embeddings.
 - **Source-aware answers** — retrieved PDF passages include the filename and page number.
 - **Conversation memory** — keeps the conversation going and saves chat history locally.
 
@@ -38,7 +38,7 @@ flowchart LR
     A --> C[Calculator]
     P[Uploaded PDFs] --> X[Extract and split text]
     X --> E[Sentence Transformers embeddings]
-    E --> R[Cosine similarity search]
+    E --> R[(Persistent Chroma vector store)]
     R --> A
     A --> S[Streamed answer]
 ```
@@ -95,7 +95,7 @@ streamlit run app.py
 
 1. Upload one or more text-based PDF files in the sidebar.
 2. Ask a question about their contents.
-3. QuickChat embeds the document chunks locally, finds the three closest passages by cosine similarity, and gives them to the agent with their page details.
+3. QuickChat embeds document chunks locally, stores them in `data/chroma`, finds the three closest passages, and gives them to the agent with their page details. Indexed PDFs remain available after restarting the app, even when you do not upload them again. Re-uploading a PDF replaces stored chunks for that filename.
 
 The embedding model downloads the first time you upload a PDF. Scanned PDFs need OCR before they can be searched.
 
